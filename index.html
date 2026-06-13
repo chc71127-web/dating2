@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>社交對象 CRM 管理系統</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <style>
+        /* 隱藏捲軸但保留滑動功能 */
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+        .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+        /* 轉場動畫 */
+        .fade-enter-active, .fade-leave-active { transition: opacity 0.3s ease; }
+        .fade-enter-from, .fade-leave-to { opacity: 0; }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800 font-sans pb-20">
+    <div id="app" class="max-w-3xl mx-auto sm:p-4">
+        
+        <!-- 頂部標題 -->
+        <div class="bg-white sticky top-0 z-50 shadow-sm mb-4 px-4 py-3 flex justify-between items-center">
+            <h1 class="text-xl font-bold text-blue-800">🎯 互動對象管理 (CRM)</h1>
+            <span class="text-sm bg-blue-100 text-blue-700 px-2 py-1 rounded font-bold">總數: {{ girls.length }}</span>
+        </div>
+
+        <div class="px-3 sm:px-0 space-y-6">
+            
+            <!-- ➕ 新增對象區塊 -->
+            <div class="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
+                <h2 class="text-lg font-bold mb-3 text-gray-700 flex items-center gap-2">➕ 新增互動對象</h2>
+                <div class="grid grid-cols-2 gap-3 mb-3">
+                    <input v-model="newGirl.name" type="text" placeholder="稱呼 / 暱稱" class="col-span-1 border border-gray-300 p-2 rounded text-sm focus:outline-none focus:border-blue-500">
+                    <select v-model="newGirl.source" class="col-span-1 border border-gray-300 p-2 rounded text-sm focus:outline-none focus:border-blue-500">
+                        <option disabled value="">選擇認識途徑</option>
+                        <option v-for="src in sources" :key="src">{{ src }}</option>
+                    </select>
+                    <select v-model="newGirl.currentStage" class="col-span-2 border border-gray-300 p-2 rounded text-sm focus:outline-none focus:border-blue-500">
+                        <option disabled value="">目前所處階段</option>
+                        <option v-for="stage in stages" :key="stage">{{ stage }}</option>
+                    </select>
+                </div>
+                <button @click="addGirl" class="w-full bg-blue-600 text-white font-bold py-2 rounded shadow hover:bg-blue-700 transition">新增建檔</button>
+            </div>
+
+            <!-- 🗂️ 分類列表：依認識途徑分門別類 -->
+            <div class="space-y-4">
+                <div v-for="(sourceGirls, sourceName) in groupedGirls" :key="sourceName" class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+                    
+                    <!-- 第一層：認識途徑標題列 -->
+                    <button @click="toggleSource(sourceName)" class="w-full flex justify-between items-center p-4 bg-gray-50 hover:bg-gray-100 transition border-b border-gray-200">
+                        <div class="flex items-center gap-2">
+                            <span class="text-lg font-bold text-gray-800">{{ sourceName }}</span>
+                            <span class="bg-blue-100 text-blue-700 text-xs px-2 py-0.5 rounded-full font-bold">{{ sourceGirls.length }} 人</span>
+                        </div>
+                        <span class="text-gray-400 font-bold transform transition-transform" :class="{'rotate-180': openSources[sourceName]}">▼</span>
+                    </button>
+
+                    <!-- 第二層：該途徑下的女生名單 -->
+                    <div v-show="openSources[sourceName]" class="divide-y divide-gray-100">
+                        <div v-if="sourceGirls.length === 0" class="p-4 text-center text-sm text-gray-400">此途徑尚無名單</div>
+                        
+                        <div v-for="(girl, index) in sourceGirls" :key="girl.id" class="flex flex-col">
+                            
+                            <!-- 女生名字標題列 -->
+                            <button @click="toggleGirl(girl.id)" class="w-full flex justify-between items-center p-4 bg-white hover:bg-blue-50 transition text-left">
+                                <div class="flex items-center gap-3">
+                                    <span class="text-base font-bold text-gray-800">{{ girl.name }}</span>
+                                    <span class="text-xs px-2 py-1 rounded bg-blue-100 text-blue-800 font-bold border border-blue-200">{{ girl.currentStage }}</span>
+                                </div>
+                                <span class="text-blue-400 text-sm">{{ openGirls[girl.id] ? '收合 ▲' : '展開 ▼' }}</span>
+                            </button>
+
+                            <!-- 第三層：下拉詳細內容 -->
+                            <div v-show="openGirls[girl.id]" class="p-4 bg-blue-50/30 border-t border-dashed border-blue-100 space-y-6">
+                                
+                                <!-- 階段與分類設定 -->
+                                <div class="bg-white p-4 rounded shadow-sm border border-gray-100">
+                                    <div class="flex justify-between items-start mb-3">
+                                        <div class="w-full pr-4">
+                                            <label class="text-xs font-bold text-gray-500 block mb-1">當前關係階段：</label>
+                                            <select v-model="girl.currentStage" @change="saveData" class="w-full border p-2 rounded text-sm bg-blue-50 text-blue-800 font-bold focus:outline-none">
+                                                <option v-for="stage in stages" :key="stage">{{ stage }}</option>
+                                            </select>
+                                        </div>
+                                        <button @click="removeGirl(girl.id)" class="text-xs text-red-500 hover:text-red-700 bg-red-50 px-2 py-1 rounded mt-5 whitespace-nowrap">刪除</button>
+                                    </div>
+                                    <div>
+                                        <label class="text-xs font-bold text-gray-500 block mb-1">女性屬性分類 (九型)：</label>
+                                        <select v-model="girl.profile.classification" @change="saveData" class="w-full border p-2 rounded text-sm bg-pink-50 text-pink-700 font-bold focus:outline-none border-pink-200">
+                                            <option value="">尚未判斷 / 觀察中</option>
+                                            <option v-for="type in femaleTypes" :key="type">{{ type }}</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <!-- 基本資料 Profile -->
+                                <div class="bg-white p-4 rounded shadow-sm border border-gray-100">
+                                    <h3 class="text-sm font-bold text-gray-700 border-b pb-2 mb-3">👤 基礎檔案與喜好</h3>
+                                    <div class="grid grid-cols-2 gap-3 text-sm">
+                                        <div><label class="text-xs text-gray-400 block">星座</label><input v-model="girl.profile.zodiac" @blur="saveData" class="w-full border-b focus:outline-none focus:border-blue-400 p-1"></div>
+                                        <div><label class="text-xs text-gray-400 block">身高</label><input v-model="girl.profile.height" @blur="saveData" class="w-full border-b focus:outline-none focus:border-blue-400 p-1"></div>
+                                        <div><label class="text-xs text-gray-400 block">工作/學歷</label><input v-model="girl.profile.job" @blur="saveData" class="w-full border-b focus:outline-none focus:border-blue-400 p-1"></div>
+                                        <div><label class="text-xs text-gray-400 block">居住地</label><input v-model="girl.profile.hometown" @blur="saveData" class="w-full border-b focus:outline-none focus:border-blue-400 p-1"></div>
+                                        <div class="col-span-2"><label class="text-xs text-gray-400 block">興趣愛好</label><input v-model="girl.profile.hobbies" @blur="saveData" class="w-full border-b focus:outline-none focus:border-blue-400 p-1"></div>
+                                        <div class="col-span-2"><label class="text-xs text-gray-400 block">飲食偏好/禁忌</label><input v-model="girl.profile.diet" @blur="saveData" class="w-full border-b focus:outline-none focus:border-blue-400 p-1"></div>
+                                        <div class="col-span-2"><label class="text-xs text-gray-400 block">地雷/害怕的事物</label><input v-model="girl.profile.fears" @blur="saveData" class="w-full border-b focus:outline-none focus:border-blue-400 p-1 text-red-600"></div>
+                                    </div>
+                                </div>
+
+                                <!-- 話題推進紀錄 -->
+                                <div class="bg-white p-4 rounded shadow-sm border border-blue-100">
+                                    <h3 class="text-sm font-bold text-blue-800 border-b border-blue-100 pb-2 mb-3">💬 話題與深聊紀錄</h3>
+                                    <div class="space-y-4">
+                                        <!-- 淺層 -->
+                                        <div>
+                                            <span class="text-xs font-bold bg-gray-200 text-gray-700 px-2 py-1 rounded">淺層話題</span>
+                                            <div class="mt-2 space-y-2">
+                                                <div v-for="topic in getTopicsByLevel(girl, '淺層')" :key="topic.id" class="flex flex-col bg-gray-50 p-2 rounded">
+                                                    <label class="flex items-center gap-2 text-sm text-gray-700 font-semibold cursor-pointer">
+                                                        <input type="checkbox" v-model="topic.discussed" @change="saveData" class="w-4 h-4 text-blue-500 rounded">
+                                                        <span :class="{'line-through text-gray-400': topic.discussed}">{{ topic.name }}</span>
+                                                    </label>
+                                                    <input v-if="topic.discussed" v-model="topic.notes" @blur="saveData" placeholder="備註她說了什麼..." class="mt-1 text-xs p-1 border-b bg-transparent focus:outline-none focus:border-blue-400 text-blue-700">
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <!-- 中層 -->
+                                        <div>
+                                            <span class="text-xs font-bold bg-green-100 text-green-800 px-2 py-1 rounded">中層話題 (價值觀)</span>
+                                            <div class="mt-2 space-y-2">
+                                                <div v-for="topic in getTopicsByLevel(girl, '中層')" :key="topic.id" class="flex flex-col bg-green-50/50 p-2 rounded">
+                                                    <label class="flex items-center gap-2 text-sm text-gray-700 font-semibold cursor-pointer">
+                                                        <input type="checkbox" v-model="topic.discussed" @change="saveData" class="w-4 h-4 text-green-500 rounded">
+                                                        <span :class="{'line-through text-gray-400': topic.discussed}">{{ topic.name }}</span>
+                                                    </label>
+                                                    <input v-if="topic.discussed" v-model="topic.notes" @blur="saveData" placeholder="備註她說了什麼..." class="mt-1 text-xs p-1 border-b bg-transparent focus:outline-none focus:border-green-500 text-green-700">
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <!-- 深層 -->
+                                        <div>
+                                            <span class="text-xs font-bold bg-pink-100 text-pink-800 px-2 py-1 rounded">深層話題 (情感框架)</span>
+                                            <div class="mt-2 space-y-2">
+                                                <div v-for="topic in getTopicsByLevel(girl, '深層')" :key="topic.id" class="flex flex-col bg-pink-50 p-2 rounded">
+                                                    <label class="flex items-center gap-2 text-sm text-gray-800 font-semibold cursor-pointer">
+                                                        <input type="checkbox" v-model="topic.discussed" @change="saveData" class="w-4 h-4 text-pink-500 rounded">
+                                                        <span :class="{'line-through text-gray-400': topic.discussed}">{{ topic.name }}</span>
+                                                    </label>
+                                                    <input v-if="topic.discussed" v-model="topic.notes" @blur="saveData" placeholder="備註情感細節..." class="mt-1 text-xs p-1 border-b border-pink-200 bg-transparent focus:outline-none focus:border-pink-400 text-pink-700">
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- 約會紀錄 -->
+                                <div class="bg-white p-4 rounded shadow-sm border border-purple-100">
+                                    <div class="flex justify-between items-center border-b border-purple-100 pb-2 mb-3">
+                                        <h3 class="text-sm font-bold text-purple-800">🗓️ 約會推進紀錄</h3>
+                                        <button @click="addDateLog(girl)" class="text-xs bg-purple-100 text-purple-700 px-2 py-1 rounded font-bold hover:bg-purple-200">＋ 新增</button>
+                                    </div>
+                                    <div class="space-y-3">
+                                        <div v-if="girl.datesLog.length === 0" class="text-xs text-gray-400 text-center py-2">尚未有約會紀錄</div>
+                                        <div v-for="(date, dIndex) in girl.datesLog" :key="date.id" class="bg-purple-50 p-3 rounded relative border-l-4 border-purple-400">
+                                            <button @click="removeDateLog(girl, dIndex)" class="absolute top-2 right-2 text-gray-400 hover:text-red-500 text-xs font-bold">✕</button>
+                                            <div class="grid grid-cols-2 gap-2 text-sm pr-4">
+                                                <div><label class="text-[10px] text-gray-500 block">日期/時間</label><input v-model="date.date" @blur="saveData" placeholder="例: 10/15 19:00" class="w-full bg-transparent border-b border-purple-200 focus:outline-none p-1"></div>
+                                                <div><label class="text-[10px] text-gray-500 block">地點</label><input v-model="date.location" @blur="saveData" placeholder="例: 某餐酒館" class="w-full bg-transparent border-b border-purple-200 focus:outline-none p-1"></div>
+                                                <div class="col-span-2"><label class="text-[10px] text-gray-500 block">關係進展 / 備註</label><input v-model="date.progress" @blur="saveData" placeholder="例: 牽手、深聊過往..." class="w-full bg-transparent border-b border-purple-200 focus:outline-none p-1 font-bold text-purple-900"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- 生理期與送禮 (並排) -->
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <div class="bg-white p-4 rounded shadow-sm border border-red-100">
+                                        <div class="flex justify-between items-center border-b border-red-100 pb-2 mb-3">
+                                            <h3 class="text-sm font-bold text-red-600">🩸 生理期</h3>
+                                            <button @click="addPeriod(girl)" class="text-xs text-red-500 font-bold hover:underline">＋ 新增</button>
+                                        </div>
+                                        <input v-model="girl.profile.periodCycle" @blur="saveData" placeholder="週期備註 (例: 平均28天)" class="w-full border-b border-gray-200 p-1 text-xs focus:outline-none mb-2">
+                                        <div class="space-y-1 mt-2">
+                                            <div v-for="(period, pIndex) in girl.periods" :key="period.id" class="flex gap-2">
+                                                <input v-model="period.date" @blur="saveData" class="flex-1 bg-red-50 p-1 text-xs rounded focus:outline-none border border-red-100" placeholder="日期 (例: 10/17)">
+                                                <button @click="removePeriod(girl, pIndex)" class="text-red-400 text-xs px-2 hover:bg-red-50 rounded">✕</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    
+                                    <div class="bg-white p-4 rounded shadow-sm border border-emerald-100">
+                                        <div class="flex justify-between items-center border-b border-emerald-100 pb-2 mb-3">
+                                            <h3 class="text-sm font-bold text-emerald-700">🎁 送禮紀錄</h3>
+                                            <button @click="addGift(girl)" class="text-xs text-emerald-600 font-bold hover:underline">＋ 新增</button>
+                                        </div>
+                                        <div class="space-y-2">
+                                            <div v-for="(gift, gIndex) in girl.gifts" :key="gift.id" class="bg-emerald-50 p-2 rounded relative">
+                                                <button @click="removeGift(girl, gIndex)" class="absolute top-1 right-1 text-gray-400 hover:text-red-500 text-xs">✕</button>
+                                                <input v-model="gift.date" @blur="saveData" class="w-3/4 bg-transparent text-[10px] focus:outline-none mb-1 text-gray-500" placeholder="日期...">
+                                                <input v-model="gift.product" @blur="saveData" class="w-full bg-transparent text-xs font-bold focus:outline-none mb-1 text-emerald-900 border-b border-emerald-200" placeholder="產品名稱...">
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- 備忘錄與覆盤 -->
+                                <div class="bg-white p-4 rounded shadow-sm border-t-4 border-gray-600">
+                                    <h3 class="text-sm font-bold text-gray-700 mb-2">📝 備忘錄 / 覆盤筆記</h3>
+                                    <textarea v-model="girl.notes" @blur="saveData" rows="3" class="w-full bg-gray-50 border border-gray-200 rounded p-2 text-sm focus:outline-none focus:ring-1 focus:ring-gray-300 resize-none" placeholder="記錄她的特殊習慣、下次約會的靈感，或失敗降溫的原因..."></textarea>
+                                </div>
+
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const { createApp } = Vue;
+
+        // 指定的全新五個階段
+        const STAGES = ['破冰', '了解', '熟悉', '舒適', '曖昧兌現'];
+
+        // 女性分類
+        const FEMALE_TYPES = [
+            '1號女生：男性思維者', '2號女生：溫和有耐心、兩面性', '3號女生：壞脾氣、任性',
+            '4號女生：患得患失、重安全感', '5號女生：追求自由、保護意識強', '6號女生：女人第六感(完美主義)',
+            '7號女生：慢熱但專一', '8號女生：遊戲式戀人', '9號女生：魅力女生(綜合體)'
+        ];
+
+        // 預設話題範本
+        const DEFAULT_TOPICS = [
+            { id: 't_s1', level: '淺層', name: '工作與職業背景', discussed: false, notes: '' },
+            { id: 't_s2', level: '淺層', name: '學歷與過往學校', discussed: false, notes: '' },
+            { id: 't_s3', level: '淺層', name: '老家與居住地', discussed: false, notes: '' },
+            { id: 't_s4', level: '淺層', name: '休閒與吃喝日常', discussed: false, notes: '' },
+            { id: 't_m1', level: '中層', name: '興趣愛好(寵物/運動)', discussed: false, notes: '' },
+            { id: 't_m2', level: '中層', name: 'MBTI/星座/人格', discussed: false, notes: '' },
+            { id: 't_m3', level: '中層', name: '旅遊與未來規劃', discussed: false, notes: '' },
+            { id: 't_d1', level: '深層', name: '彼此的第一印象', discussed: false, notes: '' },
+            { id: 't_d2', level: '深層', name: '過往的情感經歷', discussed: false, notes: '' },
+            { id: 't_d3', level: '深層', name: '感情觀與底線', discussed: false, notes: '' },
+            { id: 't_d4', level: '深層', name: '喜歡的異性特質', discussed: false, notes: '' }
+        ];
+
+        createApp({
+            data() {
+                return {
+                    sources: ['Tinder', 'Bumble', 'Omi', '探探', '生活圈/朋友介紹', '搭訕/實體活動', '其他'],
+                    stages: STAGES,
+                    femaleTypes: FEMALE_TYPES,
+                    newGirl: { name: '', source: '', currentStage: '' },
+                    girls: [],
+                    openSources: {}, // 控制第一層途徑的展開 { 'Tinder': true }
+                    openGirls: {}    // 控制第二層女生的展開 { 'girl_id': true }
+                }
+            },
+            computed: {
+                // 將名單依據認識途徑分組
+                groupedGirls() {
+                    const groups = {};
+                    this.sources.forEach(src => { groups[src] = []; });
+                    groups['未分類'] = []; // 預防有舊資料找不到途徑
+
+                    this.girls.forEach(girl => {
+                        const src = this.sources.includes(girl.source) ? girl.source : '未分類';
+                        groups[src].push(girl);
+                    });
+
+                    // 移除陣列為空的群組 (讓畫面更乾淨)，但保留至少一個讓新使用者看懂
+                    const activeGroups = {};
+                    for (const key in groups) {
+                        if (groups[key].length > 0 || this.sources.includes(key)) {
+                            activeGroups[key] = groups[key];
+                        }
+                    }
+                    return activeGroups;
+                }
+            },
+            mounted() {
+                this.loadData();
+                // 預設將所有有人的途徑展開
+                for (const key in this.groupedGirls) {
+                    if (this.groupedGirls[key].length > 0) {
+                        this.openSources[key] = true;
+                    }
+                }
+            },
+            methods: {
+                generateId() { return Math.random().toString(36).substr(2, 9); },
+                ensureProfileStructure(girl) {
+                    if (!girl.profile) girl.profile = {};
+                    const p = girl.profile;
+                    if(p.classification === undefined) p.classification = ''; 
+                    if(p.zodiac === undefined) p.zodiac = '';
+                    if(p.hometown === undefined) p.hometown = '';
+                    if(p.job === undefined) p.job = '';
+                    if(p.height === undefined) p.height = '';
+                    if(p.fears === undefined) p.fears = '';
+                    if(p.diet === undefined) p.diet = '';
+                    if(p.hobbies === undefined) p.hobbies = '';
+                    if(p.periodCycle === undefined) p.periodCycle = '';
+
+                    if (!girl.datesLog) girl.datesLog = [];
+                    if (!girl.periods) girl.periods = [];
+                    if (!girl.gifts) girl.gifts = [];
+                    if (girl.notes === undefined) girl.notes = '';
+
+                    if (!girl.topics) girl.topics = JSON.parse(JSON.stringify(DEFAULT_TOPICS));
+                    
+                    // 確保階段是最新的 5 個階段，如果舊資料不符合，強迫切換到破冰
+                    if(!STAGES.includes(girl.currentStage)) {
+                        girl.currentStage = '破冰';
+                    }
+                },
+                addGirl() {
+                    if (this.newGirl.name && this.newGirl.source && this.newGirl.currentStage) {
+                        const newObj = {
+                            id: 'g_' + this.generateId(), 
+                            name: this.newGirl.name, 
+                            source: this.newGirl.source,
+                            currentStage: this.newGirl.currentStage
+                        };
+                        this.ensureProfileStructure(newObj);
+                        this.girls.unshift(newObj);
+                        // 自動展開剛新增的途徑與女生
+                        this.openSources[this.newGirl.source] = true;
+                        this.openGirls[newObj.id] = true;
+                        
+                        this.newGirl = { name: '', source: '', currentStage: '' };
+                        this.saveData();
+                    } else { 
+                        alert('請填寫完整：稱呼、途徑、階段！'); 
+                    }
+                },
+                removeGirl(id) {
+                    if(confirm('確定要刪除這筆紀錄嗎？資料將無法復原。')) {
+                        const index = this.girls.findIndex(g => g.id === id);
+                        if(index !== -1) {
+                            this.girls.splice(index, 1);
+                            this.saveData();
+                        }
+                    }
+                },
+                toggleSource(sourceName) {
+                    this.openSources[sourceName] = !this.openSources[sourceName];
+                },
+                toggleGirl(girlId) {
+                    this.openGirls[girlId] = !this.openGirls[girlId];
+                },
+                getTopicsByLevel(girl, level) { 
+                    return girl.topics.filter(t => t.level === level); 
+                },
+                addDateLog(girl) { 
+                    girl.datesLog.push({ id: 'd_' + this.generateId(), date: '', location: '', progress: '' }); 
+                    this.saveData();
+                },
+                removeDateLog(girl, index) { 
+                    girl.datesLog.splice(index, 1); 
+                    this.saveData();
+                },
+                addPeriod(girl) { 
+                    girl.periods.push({ id: 'p_' + this.generateId(), date: '' }); 
+                    this.saveData();
+                },
+                removePeriod(girl, index) { 
+                    girl.periods.splice(index, 1); 
+                    this.saveData();
+                },
+                addGift(girl) { 
+                    girl.gifts.push({ id: 'gift_' + this.generateId(), date: '', product: '' }); 
+                    this.saveData();
+                },
+                removeGift(girl, index) { 
+                    girl.gifts.splice(index, 1); 
+                    this.saveData();
+                },
+                saveData() {
+                    localStorage.setItem('datingCrmStandaloneV1', JSON.stringify(this.girls));
+                },
+                loadData() {
+                    const savedData = localStorage.getItem('datingCrmStandaloneV1');
+                    if (savedData) {
+                        this.girls = JSON.parse(savedData);
+                        this.girls.forEach(g => this.ensureProfileStructure(g));
+                    } else {
+                        // 範例資料
+                        const demoGirl = { 
+                            id: 'g_demo1', 
+                            name: '小雅 (示範)', 
+                            source: 'Bumble', 
+                            currentStage: '了解' 
+                        };
+                        this.ensureProfileStructure(demoGirl);
+                        demoGirl.profile.classification = '7號女生：慢熱但專一';
+                        this.girls = [demoGirl];
+                        this.saveData();
+                    }
+                }
+            }
+        }).mount('#app')
+    </script>
+</body>
+</html>
